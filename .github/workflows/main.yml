@@ -29,6 +29,7 @@ jobs:
 
       - name: Build hybrid BIOS/UEFI bootable ISO (Debian Bookworm container)
         run: |
+          mkdir -p dist
           docker run --rm --privileged \
             --ulimit nofile=65536:65536 \
             -v "$PWD:/work" \
@@ -44,12 +45,13 @@ jobs:
               fi
               chmod +x build-iso.sh
               ./build-iso.sh
-              chmod 644 aureon-os-ultra-amd64.iso
+              mv aureon-os-ultra-amd64.iso /work/dist/aureon-os-ultra-amd64.iso
+              chmod 644 /work/dist/aureon-os-ultra-amd64.iso
             '
 
       - name: Upload ISO as GitHub Actions Artifact
         uses: actions/upload-artifact@v4
         with:
           name: aureon-os-ultra-amd64-iso
-          path: "**/aureon-os-ultra-amd64.iso"
+          path: dist/aureon-os-ultra-amd64.iso
           retention-days: 14
