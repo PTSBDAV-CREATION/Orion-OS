@@ -1,114 +1,48 @@
-name: Build Circular Vision OS Bootable ISO
+name: Build Bootable Aureon OS ISO
 
 on:
-  workflow_dispatch:
   push:
     branches: [ main ]
-    tags:
-      - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   build-iso:
-    name: Build Debian 13 AMD64 Bootable ISO
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Locate or extract ISO builder files
+      - name: Free up disk space for ISO build
         run: |
-          set -euo pipefail
-          BUILD_SCRIPT="$(find . -maxdepth 3 -type f -path '*/iso-build/build-iso.sh' -print -quit)"
-          if [ -z "$BUILD_SCRIPT" ]; then
-            ZIP_FILE="$(find . -maxdepth 2 -type f -name '*circular-vision*.zip' -print -quit)"
-            if [ -z "$ZIP_FILE" ]; then
-              echo "ERROR: No *circular-vision*.zip or iso-build/build-iso.sh found." >&2
-              ls -la >&2
-              exit 1
-            fi
-            echo "Extracting archive: $ZIP_FILE"
-            mkdir -p cv-src
-            unzip -q -o "$ZIP_FILE" -d cv-src
-            BUILD_SCRIPT="$(find cv-src -maxdepth 4 -type f -path '*/iso-build/build-iso.sh' -print -quit)"
-          fi
-
-          if [ -z "$BUILD_SCRIPT" ]; then
-            echo "ERROR: Extracted archive does not contain iso-build/build-iso.sh." >&2
-            find cv-src -maxdepth 3 >&2
-            exit 1
-          fi
-
-          ISO_ROOT="$(cd "$(dirname "$BUILD_SCRIPT")/.." && pwd)"
-          echo "Detected ISO_ROOT=$ISO_ROOT"
-          echo "ISO_ROOT=$ISO_ROOT" >> "$GITHUB_ENV"
-
-          python3 - "$ISO_ROOT" << 'EOF'
-          import sys
-          from pathlib import Path
-
-          root = Path(sys.argv[1])
-
-          pkg_list = root / "iso-build/config/package-lists/circularvision.list.chroot"
-          pkg_list.write_text(
-              pkg_list.read_text(encoding="utf-8").replace("\ngrub-pc\n", "\ngrub-pc-bin\ngrub2-common\n"),
-              encoding="utf-8",
-          )
-
-          build_sh = root / "iso-build/build-iso.sh"
-          build_sh.write_text(
-              build_sh.read_text(encoding="utf-8").replace(
-                  "boot=live components quiet splash",
-                  "boot=live components quiet splash username=circular",
-              ),
-              encoding="utf-8",
-          )
-
-          fork_sh = root / "skin.circularvision/scripts/fork-estuary-overlay.sh"
-          fork_sh.write_text(
-              fork_sh.read_text(encoding="utf-8").replace(
-                  'cp -a "${SKIN_SRC}/fonts/." "${TARGET_DIR}/fonts/"',
-                  'mkdir -p "${TARGET_DIR}/fonts"\ncp -f /usr/share/fonts/truetype/noto/NotoSans-Regular.ttf /usr/share/fonts/truetype/noto/NotoSans-Bold.ttf "${TARGET_DIR}/fonts/" 2>/dev/null || true',
-              ),
-              encoding="utf-8",
-          )
-          EOF
-
-      - name: Free up runner disk space for ISO build
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
           df -h
 
-      - name: Build Circular Vision OS v1.0 ISO (Debian 13 Trixie AMD64)
+      - name: Install Debian live-build toolchain
         run: |
-          set -euo pipefail
-          cd "$ISO_ROOT"
-          chmod +x iso-build/build-iso.sh iso-build/cv-install-to-disk.sh
-          ./iso-build/build-iso.sh
+          sudo apt-get update
+          sudo apt-get install -y unzip live-build debootstrap squashfs-tools xorriso isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin mtools
 
-          mkdir -p "$GITHUB_WORKSPACE/dist"
-          if [ "$ISO_ROOT/dist" != "$GITHUB_WORKSPACE/dist" ]; then
-            mv -f "$ISO_ROOT/dist/"* "$GITHUB_WORKSPACE/dist/"
+      - name: Build hybrid BIOS/UEFI bootable ISO
+        run: |
+          if [ ! -f build-iso.sh ] && [ ! -f aureon-os-iso-builder/build-iso.sh ] && [ -f aureon-os-iso-builder.zip ]; then
+            unzip -o aureon-os-iso-builder.zip
           fi
-          ls -lh "$GITHUB_WORKSPACE/dist/"
 
-      - name: Upload Bootable ISO & SHA-256 Checksum
+          if [ -f aureon-os-iso-builder/build-iso.sh ]; then
+            cd aureon-os-iso-builder
+          fi
+
+          chmod +x build-iso.sh
+          ./build-iso.sh
+
+      - name: Upload ISO as GitHub Actions Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: circular-vision-os-v1.0-amd64-iso
-          path: |
-            dist/circular-vision-os-v1.0-amd64.iso
-            dist/circular-vision-os-v1.0-amd64.iso.sha256
+          name: aureon-os-ultra-amd64-iso
+          path: "**/aureon-os-ultra-amd64.iso"
           retention-days: 14
-
-      - name: Publish GitHub Release (on version tags)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            dist/circular-vision-os-v1.0-amd64.iso
-            dist/circular-vision-os-v1.0-amd64.iso.sha256
-            
+          
