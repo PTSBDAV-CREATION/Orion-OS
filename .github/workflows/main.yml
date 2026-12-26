@@ -1,0 +1,40 @@
+name: Build Bootable Aureon OS ISO
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free up disk space for ISO build
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h
+
+      - name: Install Debian live-build toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y live-build debootstrap squashfs-tools xorriso isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin mtools
+
+      - name: Build hybrid BIOS/UEFI bootable ISO
+        run: |
+          chmod +x build-iso.sh
+          ./build-iso.sh
+
+      - name: Upload ISO as GitHub Actions Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aureon-os-ultra-amd64-iso
+          path: aureon-os-ultra-amd64.iso
+          retention-days: 14
+          
