@@ -21,23 +21,31 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
           df -h
 
-      - name: Install Debian live-build toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y unzip live-build debootstrap squashfs-tools xorriso isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin mtools
-
-      - name: Build hybrid BIOS/UEFI bootable ISO
+      - name: Extract Aureon OS ISO builder files
         run: |
           if [ ! -f build-iso.sh ] && [ ! -f aureon-os-iso-builder/build-iso.sh ] && [ -f aureon-os-iso-builder.zip ]; then
             unzip -o aureon-os-iso-builder.zip
           fi
 
-          if [ -f aureon-os-iso-builder/build-iso.sh ]; then
-            cd aureon-os-iso-builder
-          fi
-
-          chmod +x build-iso.sh
-          ./build-iso.sh
+      - name: Build hybrid BIOS/UEFI bootable ISO (Debian Bookworm container)
+        run: |
+          docker run --rm --privileged \
+            --ulimit nofile=65536:65536 \
+            -v "$PWD:/work" \
+            -w /work \
+            debian:bookworm \
+            bash -c '
+              set -euo pipefail
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y sudo live-build debootstrap squashfs-tools xorriso isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin mtools debian-archive-keyring
+              if [ -f aureon-os-iso-builder/build-iso.sh ]; then
+                cd aureon-os-iso-builder
+              fi
+              chmod +x build-iso.sh
+              ./build-iso.sh
+              chmod 644 aureon-os-ultra-amd64.iso
+            '
 
       - name: Upload ISO as GitHub Actions Artifact
         uses: actions/upload-artifact@v4
@@ -45,4 +53,3 @@ jobs:
           name: aureon-os-ultra-amd64-iso
           path: "**/aureon-os-ultra-amd64.iso"
           retention-days: 14
-          
